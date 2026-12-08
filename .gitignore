@@ -1,0 +1,66 @@
+# Environment Variables
+.env
+.env.*
+!.env.example
+
+# Gradle
+.gradle/
+build/
+out/
+
+# IntelliJ IDEA / Android Studio
+.idea/
+*.iml
+
+# VS Code
+.vscode/
+
+# Kotlin
+.kotlin/
+
+# Logs
+*.log
+
+# OS Files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Application Secrets
+application-local.conf
+application-secrets.conf
+
+# Ktor
+ktor.log
+
+# Java
+*.class
+
+# Package files
+*.jar
+*.war
+*.ear
+
+# Temporary files
+*.tmp
+*.temp
+*.swp
+
+# Generated files
+bin/
+
+# Test reports
+reports/
+test-results/
+
+# Database files (local development)
+*.db
+*.sqlite
+*.sqlite3
+
+# Coverage reports
+coverage/
+jacoco/
+
+# Maven (if accidentally generated)
+target/

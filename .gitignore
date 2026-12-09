@@ -41,6 +41,9 @@ ktor.log
 *.war
 *.ear
 
+# Keep Gradle Wrapper JAR in version control
+!gradle/wrapper/gradle-wrapper.jar
+
 # Temporary files
 *.tmp
 *.temp

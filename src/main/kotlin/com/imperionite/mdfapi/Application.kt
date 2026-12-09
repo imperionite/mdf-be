@@ -32,9 +32,14 @@ fun Application.rootModule() {
         val info = DatabaseFactory.verifyConnection(dataSource)
         log.info("Connected to PostgreSQL database '{}' as role '{}'", info.databaseName, info.username)
     } catch (exception: Exception) {
-        dataSource.close(); log.error("Failed to connect to PostgreSQL.", exception); throw exception
+        dataSource.close()
+        log.error("Failed to connect to PostgreSQL.", exception)
+        throw exception
     }
-    monitor.subscribe(ApplicationStopped) { dataSource.close(); log.info("PostgreSQL connection pool closed.") }
+    monitor.subscribe(ApplicationStopped) {
+        dataSource.close()
+        log.info("PostgreSQL connection pool closed.")
+    }
 
     val service = MdfService(MdfRepository(AccountTransaction(dataSource)))
     routing {

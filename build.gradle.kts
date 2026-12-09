@@ -2,6 +2,7 @@ plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(ktorLibs.plugins.ktor)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.ktlint)
 }
 
 group = "com.imperionite.mdfapi"
@@ -35,7 +36,6 @@ dependencies {
     testImplementation(ktorLibs.server.testHost)
 }
 
-
 tasks.register<JavaExec>("runMigrations") {
     group = "database"
     description = "Applies pending MDF PostgreSQL database migrations."
@@ -44,7 +44,10 @@ tasks.register<JavaExec>("runMigrations") {
 
     classpath = sourceSets["main"].runtimeClasspath
     mainClass.set(
-        "com.imperionite.mdfapi.database.MigrationMainKt"
+        "com.imperionite.mdfapi.database.MigrationMainKt",
     )
 }
 
+tasks.named("check") {
+    dependsOn("ktlintCheck")
+}

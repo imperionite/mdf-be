@@ -4,27 +4,31 @@ import io.github.cdimascio.dotenv.dotenv
 import org.flywaydb.core.Flyway
 
 fun main() {
-    val env = dotenv {
-        directory = "."
-        ignoreIfMissing = false
-    }
+    val env =
+        dotenv {
+            directory = "."
+            ignoreIfMissing = false
+        }
 
     val flywayUrl = requiredSetting(env["FLYWAY_URL"], "FLYWAY_URL")
     val flywayUser = requiredSetting(env["FLYWAY_USER"], "FLYWAY_USER")
-    val flywayPassword = requiredSetting(
-        env["FLYWAY_PASSWORD"],
-        "FLYWAY_PASSWORD"
-    )
+    val flywayPassword =
+        requiredSetting(
+            env["FLYWAY_PASSWORD"],
+            "FLYWAY_PASSWORD",
+        )
 
     println("Starting MDF database migrations...")
 
-    val flyway = Flyway.configure()
-        .dataSource(flywayUrl, flywayUser, flywayPassword)
-        .locations("classpath:db/migration")
-        .validateMigrationNaming(true)
-        .baselineVersion("0")
-        .baselineDescription("Existing Supabase database")
-        .load()
+    val flyway =
+        Flyway
+            .configure()
+            .dataSource(flywayUrl, flywayUser, flywayPassword)
+            .locations("classpath:db/migration")
+            .validateMigrationNaming(true)
+            .baselineVersion("0")
+            .baselineDescription("Existing Supabase database")
+            .load()
 
     // Record the existing database as the starting point
     // only when Flyway has no schema history table.
@@ -40,7 +44,5 @@ fun main() {
     println("Migrations executed: ${result.migrationsExecuted}")
 }
 
-private fun requiredSetting(value: String?, name: String): String {
-    return value?.takeIf { it.isNotBlank() }
-        ?: error("Missing required .env setting: $name")
-}
+private fun requiredSetting(value: String?, name: String): String = value?.takeIf { it.isNotBlank() }
+    ?: error("Missing required .env setting: $name")

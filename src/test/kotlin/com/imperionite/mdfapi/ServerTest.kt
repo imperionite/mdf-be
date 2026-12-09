@@ -8,7 +8,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class ServerTest {
-
     @Test
     fun `test root endpoint`() = testApplication {
         application {
@@ -17,7 +16,7 @@ class ServerTest {
 
         assertEquals(
             HttpStatusCode.OK,
-            client.get("/").status
+            client.get("/").status,
         )
     }
 }

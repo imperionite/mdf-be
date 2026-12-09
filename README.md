@@ -6,7 +6,8 @@ Here are some useful links to get you started:
 
 - [Ktor Documentation](https://ktor.io/docs/home.html)
 - [Ktor GitHub page](https://github.com/ktorio/ktor)
-- [Ktor Slack chat](https://app.slack.com/client/T09229ZC6/C0A974TJ9). [Request an invite](https://surveys.jetbrains.com/s3/kotlin-slack-sign-up).P
+- [Ktor Slack chat](https://app.slack.com/client/T09229ZC6/C0A974TJ9). [Request an invite](https://surveys.jetbrains.com/s3/kotlin-slack-sign-up)
+  .P
 
 ## Features
 
@@ -24,12 +25,16 @@ Here's a list of features included in this project:
 
 To build or run the project, use one of the following tasks:
 
-| Task                          | Description                         |
-| ----------------------------- | ----------------------------------- |
-| `./gradlew test`              | Run the tests                       |
-| `./gradlew cean build`        | Build the project                   |
-| `./gradlew run`               | Run the server                      |
-| `.\gradlew.bat runMigrations` | Applies pending database migrations |
+| Task                              | Description                         |
+| --------------------------------- | ----------------------------------- |
+| `./gradlew clean test`            | Run the tests                       |
+| `./gradlew cean build`            | Build the project                   |
+| `./gradlew run`                   | Run the server                      |
+| `.\gradlew.bat runMigrations`     | Applies pending database migrations |
+| `.\gradlew.bat ktlintCheck`       | Check formatting                    |
+| `.\gradlew.bat ktlintFormat`      | Format codes                        |
+| `.\gradlew.bat compileKotlin`     | Type checking prod source codes     |
+| `.\gradlew.bat compileTestKotlin` | Type checking test source codes     |
 
 If the server starts successfully, you'll see the following output:
 

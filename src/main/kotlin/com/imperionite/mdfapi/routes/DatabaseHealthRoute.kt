@@ -18,30 +18,30 @@ fun Route.databaseHealthRoute(dataSource: HikariDataSource) {
                     HttpStatusCode.OK,
                     mapOf(
                         "status" to "ok",
-                        "database" to "connected"
-                    )
+                        "database" to "connected",
+                    ),
                 )
             } else {
                 call.respond(
                     HttpStatusCode.ServiceUnavailable,
                     mapOf(
                         "status" to "unavailable",
-                        "database" to "disconnected"
-                    )
+                        "database" to "disconnected",
+                    ),
                 )
             }
         } catch (exception: Exception) {
             call.application.log.error(
                 "Database health check failed.",
-                exception
+                exception,
             )
 
             call.respond(
                 HttpStatusCode.ServiceUnavailable,
                 mapOf(
                     "status" to "unavailable",
-                    "database" to "disconnected"
-                )
+                    "database" to "disconnected",
+                ),
             )
         }
     }

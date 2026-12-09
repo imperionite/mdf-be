@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "com.imperionite.mdfapi"
-  version = "1.0.0-SNAPSHOT"
+version = "1.0.0-SNAPSHOT"
 
 application {
     mainClass = "com.imperionite.mdfapi.MainKt"
@@ -19,6 +19,8 @@ dependencies {
     implementation(ktorLibs.server.callLogging)
     implementation(ktorLibs.server.contentNegotiation)
     implementation(ktorLibs.server.core)
+    implementation(ktorLibs.server.auth)
+    implementation(libs.nimbus.jose.jwt)
     implementation(ktorLibs.server.cors)
     implementation(ktorLibs.server.netty)
     implementation(ktorLibs.server.statusPages)

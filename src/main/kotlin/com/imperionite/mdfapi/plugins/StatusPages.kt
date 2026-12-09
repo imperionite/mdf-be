@@ -1,20 +1,25 @@
 package com.imperionite.mdfapi.plugins
 
+import com.imperionite.mdfapi.models.ErrorResponse
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
 import io.ktor.server.application.install
 import io.ktor.server.plugins.statuspages.StatusPages
-import io.ktor.server.response.respondText
+import io.ktor.server.request.path
+import io.ktor.server.response.respond
+import java.time.DateTimeException
 
 fun Application.configureStatusPages() {
     install(StatusPages) {
+        exception<IllegalArgumentException> { call, cause ->
+            call.respond(HttpStatusCode.BadRequest, ErrorResponse("BAD_REQUEST", cause.message ?: "Invalid request."))
+        }
+        exception<DateTimeException> { call, _ ->
+            call.respond(HttpStatusCode.BadRequest, ErrorResponse("BAD_REQUEST", "Invalid date value."))
+        }
         exception<Throwable> { call, cause ->
-            this@configureStatusPages.environment.log.error("Unhandled server error", cause)
-
-            call.respondText(
-                text = "Internal Server Error",
-                status = HttpStatusCode.InternalServerError
-            )
+            this@configureStatusPages.environment.log.error("Unhandled server error at ${call.request.path()}", cause)
+            call.respond(HttpStatusCode.InternalServerError, ErrorResponse("INTERNAL_SERVER_ERROR", "An unexpected server error occurred."))
         }
     }
 }

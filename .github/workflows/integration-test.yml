@@ -1,0 +1,82 @@
+name: MDF API Integration Tests
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  integration-tests:
+    name: PostgreSQL Integration Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Validate test database secrets
+        shell: bash
+        env:
+          TEST_DB_JDBC_URL: ${{ secrets.TEST_DB_JDBC_URL }}
+          TEST_DB_USERNAME: ${{ secrets.TEST_DB_USERNAME }}
+          TEST_DB_PASSWORD: ${{ secrets.TEST_DB_PASSWORD }}
+          TEST_FLYWAY_URL: ${{ secrets.TEST_FLYWAY_URL }}
+          TEST_FLYWAY_USER: ${{ secrets.TEST_FLYWAY_USER }}
+          TEST_FLYWAY_PASSWORD: ${{ secrets.TEST_FLYWAY_PASSWORD }}
+          TEST_USER_A_ID: ${{ secrets.TEST_USER_A_ID }}
+          TEST_USER_B_ID: ${{ secrets.TEST_USER_B_ID }}
+        run: |
+          missing=()
+
+          for name in \
+            TEST_DB_JDBC_URL \
+            TEST_DB_USERNAME \
+            TEST_DB_PASSWORD \
+            TEST_FLYWAY_URL \
+            TEST_FLYWAY_USER \
+            TEST_FLYWAY_PASSWORD \
+            TEST_USER_A_ID \
+            TEST_USER_B_ID
+          do
+            if [[ -z "${!name}" ]]; then
+              missing+=("$name")
+            fi
+          done
+
+          if (( ${#missing[@]} > 0 )); then
+            echo "Missing required GitHub Actions secrets:"
+            printf ' - %s\n' "${missing[@]}"
+            exit 1
+          fi
+
+          echo "All required integration-test secrets are configured."
+
+      - name: Apply test database migrations
+        run: ./gradlew runMigrations
+        env:
+          TEST_FLYWAY_URL: ${{ secrets.TEST_FLYWAY_URL }}
+          TEST_FLYWAY_USER: ${{ secrets.TEST_FLYWAY_USER }}
+          TEST_FLYWAY_PASSWORD: ${{ secrets.TEST_FLYWAY_PASSWORD }}
+
+      - name: Run PostgreSQL integration tests
+        run: ./gradlew integrationTest
+        env:
+          TEST_DB_JDBC_URL: ${{ secrets.TEST_DB_JDBC_URL }}
+          TEST_DB_USERNAME: ${{ secrets.TEST_DB_USERNAME }}
+          TEST_DB_PASSWORD: ${{ secrets.TEST_DB_PASSWORD }}
+          TEST_FLYWAY_URL: ${{ secrets.TEST_FLYWAY_URL }}
+          TEST_FLYWAY_USER: ${{ secrets.TEST_FLYWAY_USER }}
+          TEST_FLYWAY_PASSWORD: ${{ secrets.TEST_FLYWAY_PASSWORD }}
+          TEST_USER_A_ID: ${{ secrets.TEST_USER_A_ID }}
+          TEST_USER_B_ID: ${{ secrets.TEST_USER_B_ID }}

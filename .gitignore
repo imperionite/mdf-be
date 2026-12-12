@@ -3,6 +3,9 @@
 .env.*
 !.env.example
 
+# Local machine configuration
+local.properties
+
 # Gradle
 .gradle/
 build/

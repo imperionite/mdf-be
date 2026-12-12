@@ -1,0 +1,390 @@
+### MDF API — Manual REST Client tests
+# ============================================================
+# CONFIGURATION
+# ============================================================
+
+@baseUrl=http://localhost:8080
+
+# Access tokens for two different Supabase test users
+@tokenA=REPLACE_WITH_TEST_USER_A_ACCESS_TOKEN
+@tokenB=REPLACE_WITH_TEST_USER_B_ACCESS_TOKEN
+
+# Supabase project configuration
+@supabaseUrl=https://YOUR_PROJECT.supabase.co
+@supabaseAnonKey=REPLACE_WITH_SUPABASE_ANON_KEY
+
+# Dedicated test account
+@testEmail=REPLACE_WITH_TEST_EMAIL
+@testPassword=REPLACE_WITH_TEST_PASSWORD
+
+
+# ============================================================
+# TEST RUN IDS
+# ============================================================
+
+@prescriptionId={{$guid}}
+@medicineId={{$guid}}
+@purchaseBatchId={{$guid}}
+@purchaseItemId={{$guid}}
+
+
+# ============================================================
+# PUBLIC HEALTH AND SERIALIZATION
+# ============================================================
+
+### PUBLIC 01 — Root health
+# Expected: 200 OK
+GET {{baseUrl}}/
+
+
+### PUBLIC 02 — Serialization sample
+# Expected: 200 OK; JSON object with hello = world
+GET {{baseUrl}}/json/kotlinx-serialization
+
+
+### PUBLIC 03 — Database health
+# Expected: 200 OK when PostgreSQL is reachable; otherwise 503
+GET {{baseUrl}}/health/database
+
+
+# ============================================================
+# AUTHENTICATION SETUP
+# ============================================================
+
+### AUTH 01 — Sign up a new user
+# @name signup
+POST {{supabaseUrl}}/auth/v1/signup
+apikey: {{supabaseAnonKey}}
+Content-Type: application/json
+
+{
+  "email": "{{testEmail}}",
+  "password": "{{testPassword}}"
+}
+
+
+### AUTH 02 — Log in with email and password
+# @name login
+POST {{supabaseUrl}}/auth/v1/token?grant_type=password
+apikey: {{supabaseAnonKey}}
+Content-Type: application/json
+
+{
+  "email": "{{testEmail}}",
+  "password": "{{testPassword}}"
+}
+
+
+### AUTH 03 — Get authenticated Supabase user
+GET {{supabaseUrl}}/auth/v1/user
+apikey: {{supabaseAnonKey}}
+Authorization: Bearer {{login.response.body.access_token}}
+
+
+### AUTH 04 — Refresh access token
+# Verify that Supabase returns a new access_token and refresh_token.
+# @name refresh
+POST {{supabaseUrl}}/auth/v1/token?grant_type=refresh_token
+apikey: {{supabaseAnonKey}}
+Content-Type: application/json
+
+{
+  "refresh_token": "{{login.response.body.refresh_token}}"
+}
+
+
+### AUTH 05 — Ktor endpoint with refreshed token
+# Confirms that Ktor also accepts the refreshed JWT.
+GET {{baseUrl}}/api/v1/auth/me
+Authorization: Bearer {{refresh.response.body.access_token}}
+
+
+### AUTH 06 — Log out
+POST {{supabaseUrl}}/auth/v1/logout
+apikey: {{supabaseAnonKey}}
+Authorization: Bearer {{refresh.response.body.access_token}}
+
+
+# ============================================================
+# AUTH GUARD TESTS
+# ============================================================
+
+### AUTH 07 — Auth endpoint rejects missing bearer token
+# Expected: 401 Unauthorized
+GET {{baseUrl}}/api/v1/auth/me
+
+
+### AUTH 08 — Auth endpoint rejects malformed or invalid bearer token
+# Expected: 401 Unauthorized
+GET {{baseUrl}}/api/v1/auth/me
+Authorization: Bearer definitely-not-a-valid-token
+
+
+### AUTH 09 — Auth endpoint accepts User A token
+# Expected: 200 OK; id and email must belong to User A
+GET {{baseUrl}}/api/v1/auth/me
+Authorization: Bearer {{tokenA}}
+
+
+### AUTH 10 — Auth endpoint accepts User B token
+# Expected: 200 OK; id and email must belong to User B, and differ from User A
+GET {{baseUrl}}/api/v1/auth/me
+Authorization: Bearer {{tokenB}}
+
+
+# ============================================================
+# PRESCRIPTION CRUD
+# ============================================================
+
+### PRESCRIPTION 01 — List User A prescriptions (initial state)
+# Expected: 200 OK; JSON array
+GET {{baseUrl}}/api/v1/prescriptions
+Authorization: Bearer {{tokenA}}
+
+
+### PRESCRIPTION 02 — Create a prescription with one medicine as User A
+# Expected: 201 Created; response should include prescriptionId and medicineId
+POST {{baseUrl}}/api/v1/prescriptions
+Authorization: Bearer {{tokenA}}
+Content-Type: application/json
+
+{
+  "id": "{{prescriptionId}}",
+  "physicianName": "Dr REST Client",
+  "prescriptionDate": "2026-12-12",
+  "notes": "Created by the MDF manual API test suite.",
+  "medicines": [
+    {
+      "id": "{{medicineId}}",
+      "medicineName": "REST Test Medicine",
+      "prescribedQuantity": 30.0,
+      "unit": "tablet",
+      "dosage": "1 tablet",
+      "dosageRegimen": "Once daily",
+      "unitPriceCentavos": 250,
+      "sortOrder": 0
+    }
+  ]
+}
+
+
+### PRESCRIPTION 03 — List User A prescriptions after creation
+# Expected: 200 OK; array includes prescriptionId
+GET {{baseUrl}}/api/v1/prescriptions
+Authorization: Bearer {{tokenA}}
+
+
+### PRESCRIPTION 04 — Retrieve the created prescription
+# Expected: 200 OK; medicine array contains medicineId
+GET {{baseUrl}}/api/v1/prescriptions/{{prescriptionId}}
+Authorization: Bearer {{tokenA}}
+
+
+### PRESCRIPTION 05 — Update prescription and existing medicine as User A
+# Expected: 200 OK; updated fields are returned.
+# Keep the same medicineId so the repository updates the existing medicine row.
+PUT {{baseUrl}}/api/v1/prescriptions/{{prescriptionId}}
+Authorization: Bearer {{tokenA}}
+Content-Type: application/json
+
+{
+  "id": "{{prescriptionId}}",
+  "physicianName": "Dr REST Client Updated",
+  "prescriptionDate": "2026-12-12",
+  "notes": "Updated by the MDF manual API test suite.",
+  "medicines": [
+    {
+      "id": "{{medicineId}}",
+      "medicineName": "REST Test Medicine Updated",
+      "prescribedQuantity": 45.0,
+      "unit": "tablet",
+      "dosage": "1 tablet",
+      "dosageRegimen": "Twice daily",
+      "unitPriceCentavos": 275,
+      "sortOrder": 0
+    }
+  ]
+}
+
+
+### PRESCRIPTION 06 — Verify updated prescription
+# Expected: 200 OK; updated physicianName, notes, quantity, and medicineName
+GET {{baseUrl}}/api/v1/prescriptions/{{prescriptionId}}
+Authorization: Bearer {{tokenA}}
+
+
+# ============================================================
+# PRESCRIPTION OWNERSHIP ISOLATION
+# ============================================================
+
+### ISOLATION 01 — User B cannot retrieve User A prescription
+# Expected: 404 Not Found
+# Not 200 and not another user's data.
+GET {{baseUrl}}/api/v1/prescriptions/{{prescriptionId}}
+Authorization: Bearer {{tokenB}}
+
+
+### ISOLATION 02 — User B cannot update User A prescription
+# Expected: 404 Not Found; User A's data must remain unchanged
+PUT {{baseUrl}}/api/v1/prescriptions/{{prescriptionId}}
+Authorization: Bearer {{tokenB}}
+Content-Type: application/json
+
+{
+  "id": "{{prescriptionId}}",
+  "physicianName": "UNAUTHORIZED MODIFICATION",
+  "prescriptionDate": "2026-12-12",
+  "notes": "This update must not be applied.",
+  "medicines": []
+}
+
+
+### ISOLATION 03 — Verify User A prescription was not modified by User B
+# Expected: 200 OK; physicianName remains Dr REST Client Updated
+GET {{baseUrl}}/api/v1/prescriptions/{{prescriptionId}}
+Authorization: Bearer {{tokenA}}
+
+
+### ISOLATION 04 — User B cannot delete User A prescription
+# Expected: 404 Not Found
+DELETE {{baseUrl}}/api/v1/prescriptions/{{prescriptionId}}
+Authorization: Bearer {{tokenB}}
+
+
+# ============================================================
+# PURCHASE CRUD
+# ============================================================
+
+### PURCHASE 01 — List purchases for User A prescription (initial state)
+# Expected: 200 OK; JSON array, initially empty
+GET {{baseUrl}}/api/v1/prescriptions/{{prescriptionId}}/purchases
+Authorization: Bearer {{tokenA}}
+
+
+### PURCHASE 02 — Create a purchase batch with one item as User A
+# Expected: 201 Created; response should include purchaseBatchId and purchaseItemId
+POST {{baseUrl}}/api/v1/prescriptions/{{prescriptionId}}/purchases
+Authorization: Bearer {{tokenA}}
+Content-Type: application/json
+
+{
+  "id": "{{purchaseBatchId}}",
+  "purchaseDate": "2026-12-12",
+  "notes": "Created by the MDF manual API test suite.",
+  "items": [
+    {
+      "id": "{{purchaseItemId}}",
+      "prescriptionMedicineId": "{{medicineId}}",
+      "purchasedQuantity": 10.0,
+      "unitPriceCentavos": 275,
+      "sortOrder": 0
+    }
+  ]
+}
+
+
+### PURCHASE 03 — List purchases after creation
+# Expected: 200 OK; array includes purchaseBatchId and purchaseItemId
+GET {{baseUrl}}/api/v1/prescriptions/{{prescriptionId}}/purchases
+Authorization: Bearer {{tokenA}}
+
+
+### PURCHASE 04 — User B cannot list User A purchases
+# Expected: 200 OK with an empty array; no User A purchase data
+GET {{baseUrl}}/api/v1/prescriptions/{{prescriptionId}}/purchases
+Authorization: Bearer {{tokenB}}
+
+
+### PURCHASE 05 — User B cannot create a purchase under User A prescription
+# Current implementation: repository rejects the missing owned prescription through require(),
+# which StatusPages currently maps to 400 Bad Request.
+# Preferred behavior: 404 Not Found to avoid disclosing existence.
+POST {{baseUrl}}/api/v1/prescriptions/{{prescriptionId}}/purchases
+Authorization: Bearer {{tokenB}}
+Content-Type: application/json
+
+{
+  "id": "{{$guid}}",
+  "purchaseDate": "2026-12-12",
+  "notes": "This must not be created.",
+  "items": []
+}
+
+
+### PURCHASE 06 — Delete User A purchase batch
+# Expected: 204 No Content
+DELETE {{baseUrl}}/api/v1/prescriptions/{{prescriptionId}}/purchases/{{purchaseBatchId}}
+Authorization: Bearer {{tokenA}}
+
+
+### PURCHASE 07 — Verify deleted purchase batch is no longer listed
+# Expected: 200 OK; empty array
+GET {{baseUrl}}/api/v1/prescriptions/{{prescriptionId}}/purchases
+Authorization: Bearer {{tokenA}}
+
+
+# ============================================================
+# CLEANUP
+# ============================================================
+
+### CLEANUP 01 — Delete User A prescription
+# Expected: 204 No Content
+DELETE {{baseUrl}}/api/v1/prescriptions/{{prescriptionId}}
+Authorization: Bearer {{tokenA}}
+
+
+### CLEANUP 02 — Verify deleted prescription is no longer retrievable
+# Expected: 404 Not Found
+GET {{baseUrl}}/api/v1/prescriptions/{{prescriptionId}}
+Authorization: Bearer {{tokenA}}
+
+
+### CLEANUP 03 — Verify deleted prescription is absent from list
+# Expected: 200 OK; array does not contain prescriptionId
+GET {{baseUrl}}/api/v1/prescriptions
+Authorization: Bearer {{tokenA}}
+
+
+# ============================================================
+# VALIDATION AND NOT-FOUND CASES
+# ============================================================
+
+### VALIDATION 01 — Malformed prescription UUID is rejected
+# Expected: 400 Bad Request
+GET {{baseUrl}}/api/v1/prescriptions/not-a-uuid
+Authorization: Bearer {{tokenA}}
+
+
+### VALIDATION 02 — Malformed purchase prescription UUID is rejected
+# Expected: 400 Bad Request
+GET {{baseUrl}}/api/v1/prescriptions/not-a-uuid/purchases
+Authorization: Bearer {{tokenA}}
+
+
+### VALIDATION 03 — Missing prescription returns not found
+# Expected: 404 Not Found
+# Uses a fixed UUID that should not exist in the test database.
+GET {{baseUrl}}/api/v1/prescriptions/00000000-0000-4000-8000-000000000001
+Authorization: Bearer {{tokenA}}
+
+
+### VALIDATION 04 — Delete missing prescription returns not found
+# Expected: 404 Not Found
+DELETE {{baseUrl}}/api/v1/prescriptions/00000000-0000-4000-8000-000000000001
+Authorization: Bearer {{tokenA}}
+
+
+### VALIDATION 05 — Delete missing purchase batch returns not found
+# Expected: 404 Not Found
+DELETE {{baseUrl}}/api/v1/prescriptions/{{prescriptionId}}/purchases/00000000-0000-4000-8000-000000000002
+Authorization: Bearer {{tokenA}}
+
+
+### VALIDATION 06 — Protected prescription route rejects missing token
+# Expected: 401 Unauthorized
+GET {{baseUrl}}/api/v1/prescriptions
+
+
+### VALIDATION 07 — Protected purchase route rejects missing token
+# Expected: 401 Unauthorized
+GET {{baseUrl}}/api/v1/prescriptions/{{prescriptionId}}/purchases

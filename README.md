@@ -36,6 +36,8 @@ To build or run the project, use one of the following tasks:
 | `.\gradlew.bat compileKotlin`     | Type checking prod source codes     |
 | `.\gradlew.bat compileTestKotlin` | Type checking test source codes     |
 | `.\gradlew.bat --version`         | Gradle version                      |
+| `.\gradlew.bat tasks --all`       | Run all tasks                       |
+| `.\gradlew.bat integrationTest`   | Run integration test                |
 
 If the server starts successfully, you'll see the following output:
 

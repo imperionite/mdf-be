@@ -80,3 +80,15 @@ jobs:
           TEST_FLYWAY_PASSWORD: ${{ secrets.TEST_FLYWAY_PASSWORD }}
           TEST_USER_A_ID: ${{ secrets.TEST_USER_A_ID }}
           TEST_USER_B_ID: ${{ secrets.TEST_USER_B_ID }}
+          
+      - name: Upload integration test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mdf-integration-test-reports
+          path: |
+            build/test-results/integrationTest/
+            build/reports/tests/integrationTest/
+          if-no-files-found: warn
+          retention-days: 7
+ 

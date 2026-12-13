@@ -1,12 +1,21 @@
+
 package com.imperionite.mdfapi.models
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 
-@Serializable data class ErrorResponse(val error: String, val message: String)
+@Serializable
+data class ErrorResponse(val error: String, val message: String)
 
-@Serializable data class MeResponse(val id: String, val email: String?)
+@Serializable
+data class MeResponse(val id: String, val email: String?)
 
-@Serializable data class MedicineRequest(
+// ---------------------------------------------------------------------
+// Existing prescription models
+// ---------------------------------------------------------------------
+
+@Serializable
+data class MedicineRequest(
     val id: String,
     val medicineName: String,
     val prescribedQuantity: Double,
@@ -17,7 +26,8 @@ import kotlinx.serialization.Serializable
     val sortOrder: Int = 0,
 )
 
-@Serializable data class PrescriptionRequest(
+@Serializable
+data class PrescriptionRequest(
     val id: String,
     val physicianName: String,
     val prescriptionDate: String,
@@ -25,7 +35,8 @@ import kotlinx.serialization.Serializable
     val medicines: List<MedicineRequest> = emptyList(),
 )
 
-@Serializable data class MedicineResponse(
+@Serializable
+data class MedicineResponse(
     val id: String,
     val medicineName: String,
     val prescribedQuantity: Double,
@@ -36,7 +47,8 @@ import kotlinx.serialization.Serializable
     val sortOrder: Int,
 )
 
-@Serializable data class PrescriptionResponse(
+@Serializable
+data class PrescriptionResponse(
     val id: String,
     val physicianName: String,
     val prescriptionDate: String,
@@ -45,7 +57,12 @@ import kotlinx.serialization.Serializable
     val medicines: List<MedicineResponse>,
 )
 
-@Serializable data class PurchaseItemRequest(
+// ---------------------------------------------------------------------
+// Existing purchase models
+// ---------------------------------------------------------------------
+
+@Serializable
+data class PurchaseItemRequest(
     val id: String,
     val prescriptionMedicineId: String,
     val purchasedQuantity: Double,
@@ -53,14 +70,16 @@ import kotlinx.serialization.Serializable
     val sortOrder: Int = 0,
 )
 
-@Serializable data class PurchaseBatchRequest(
+@Serializable
+data class PurchaseBatchRequest(
     val id: String,
     val purchaseDate: String,
     val notes: String = "",
     val items: List<PurchaseItemRequest> = emptyList(),
 )
 
-@Serializable data class PurchaseItemResponse(
+@Serializable
+data class PurchaseItemResponse(
     val id: String,
     val prescriptionMedicineId: String,
     val purchasedQuantity: Double,
@@ -68,7 +87,8 @@ import kotlinx.serialization.Serializable
     val sortOrder: Int,
 )
 
-@Serializable data class PurchaseBatchResponse(
+@Serializable
+data class PurchaseBatchResponse(
     val id: String,
     val prescriptionId: String,
     val purchaseDate: String,
@@ -76,3 +96,125 @@ import kotlinx.serialization.Serializable
     val revision: Long,
     val items: List<PurchaseItemResponse>,
 )
+
+// ---------------------------------------------------------------------
+// Sync enums
+// ---------------------------------------------------------------------
+
+@Serializable
+enum class SyncAggregateType {
+    PRESCRIPTION,
+    PURCHASE_BATCH,
+}
+
+@Serializable
+enum class SyncOperationType {
+    UPSERT,
+    DELETE,
+}
+
+@Serializable
+enum class SyncOperationStatus {
+    APPLIED,
+    CONFLICT,
+    REJECTED,
+}
+
+@Serializable
+enum class SyncChangeType {
+    UPSERT,
+    DELETE,
+}
+
+// ---------------------------------------------------------------------
+// Typed aggregate payloads
+// ---------------------------------------------------------------------
+
+/**
+ * Complete prescription snapshot submitted by the Android client.
+ *
+ * Child medicines are included in the same aggregate operation.
+ */
+@Serializable
+data class PrescriptionSyncPayload(
+    val id: String,
+    val physicianName: String,
+    val prescriptionDate: String,
+    val notes: String = "",
+    val medicines: List<MedicineRequest> = emptyList(),
+)
+
+/**
+ * Complete purchase batch snapshot submitted by the Android client.
+ *
+ * prescriptionId identifies the parent prescription.
+ * Child purchase items are included in this aggregate operation.
+ */
+@Serializable
+data class PurchaseBatchSyncPayload(
+    val id: String,
+    val prescriptionId: String,
+    val purchaseDate: String,
+    val notes: String = "",
+    val items: List<PurchaseItemRequest> = emptyList(),
+)
+
+// ---------------------------------------------------------------------
+// Push request and response
+// ---------------------------------------------------------------------
+
+@Serializable
+data class SyncPushRequest(val operations: List<SyncOperationRequest>)
+
+@Serializable
+data class SyncOperationRequest(
+    val operationId: String,
+    val aggregateType: SyncAggregateType,
+    val aggregateId: String,
+    val operationType: SyncOperationType,
+    val expectedRevision: Long? = null,
+    val aggregate: JsonElement? = null,
+)
+
+@Serializable
+data class SyncPushResponse(val results: List<SyncOperationResult>)
+
+@Serializable
+data class SyncOperationResult(
+    val operationId: String,
+    val aggregateType: SyncAggregateType,
+    val aggregateId: String,
+    val status: SyncOperationStatus,
+    val serverRevision: Long? = null,
+    val replayed: Boolean = false,
+    val errorCode: String? = null,
+    val message: String? = null,
+)
+
+// ---------------------------------------------------------------------
+// Pull request and response
+// ---------------------------------------------------------------------
+
+@Serializable
+data class SyncChangeResponse(
+    val changeId: Long,
+    val aggregateType: SyncAggregateType,
+    val aggregateId: String,
+    val changeType: SyncChangeType,
+    val aggregateRevision: Long,
+    val payload: JsonElement? = null,
+    val createdAt: String,
+)
+
+@Serializable
+data class SyncPullResponse(val changes: List<SyncChangeResponse>, val nextCursor: Long, val hasMore: Boolean)
+
+// ---------------------------------------------------------------------
+// Sync limits and validation constants
+// ---------------------------------------------------------------------
+
+object SyncLimits {
+    const val MAX_PUSH_OPERATIONS = 50
+    const val DEFAULT_PULL_PAGE_SIZE = 100
+    const val MAX_PULL_PAGE_SIZE = 500
+}

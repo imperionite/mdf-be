@@ -26,6 +26,13 @@
 @medicineId={{$guid}}
 @purchaseBatchId={{$guid}}
 @purchaseItemId={{$guid}}
+@syncPrescriptionId={{$guid}}
+@syncMedicineId={{$guid}}
+@syncOperationId={{$guid}}
+@syncConflictOperationId={{$guid}}
+@syncDeleteOperationId={{$guid}}
+@mixedPrescriptionId={{$guid}}
+@mixedDeleteOperationId={{$guid}}
 
 
 # ============================================================
@@ -321,6 +328,634 @@ Authorization: Bearer {{tokenA}}
 # Expected: 200 OK; empty array
 GET {{baseUrl}}/api/v1/prescriptions/{{prescriptionId}}/purchases
 Authorization: Bearer {{tokenA}}
+
+
+
+# ============================================================
+# CLOUD SYNCHRONIZATION — PUSH AND PULL
+# ============================================================
+
+### SYNC 01 — Pull initial changes for User A
+# Expected: 200 OK; changes array, nextCursor, and hasMore.
+GET {{baseUrl}}/api/v1/sync/pull?afterChangeId=0&pageSize=100
+Authorization: Bearer {{tokenA}}
+
+
+### SYNC 02 — Push a new prescription aggregate
+# Expected: 200 OK; operation result APPLIED with serverRevision 1.
+POST {{baseUrl}}/api/v1/sync/push
+Authorization: Bearer {{tokenA}}
+Content-Type: application/json
+
+{
+  "operations": [
+    {
+      "operationId": "{{syncOperationId}}",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "{{syncPrescriptionId}}",
+      "operationType": "UPSERT",
+      "expectedRevision": 0,
+      "aggregate": {
+        "id": "{{syncPrescriptionId}}",
+        "physicianName": "Dr Sync REST Client",
+        "prescriptionDate": "2026-12-13",
+        "notes": "Created through synchronization push.",
+        "medicines": [
+          {
+            "id": "{{syncMedicineId}}",
+            "medicineName": "Sync Test Medicine",
+            "prescribedQuantity": 20.0,
+            "unit": "tablet",
+            "dosage": "1 tablet",
+            "dosageRegimen": "Once daily",
+            "unitPriceCentavos": 300,
+            "sortOrder": 0
+          }
+        ]
+      }
+    }
+  ]
+}
+
+
+### SYNC 03 — Repeat identical operation to verify idempotency
+# Expected: 200 OK; APPLIED with replayed=true; no additional sync change.
+POST {{baseUrl}}/api/v1/sync/push
+Authorization: Bearer {{tokenA}}
+Content-Type: application/json
+
+{
+  "operations": [
+    {
+      "operationId": "{{syncOperationId}}",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "{{syncPrescriptionId}}",
+      "operationType": "UPSERT",
+      "expectedRevision": 0,
+      "aggregate": {
+        "id": "{{syncPrescriptionId}}",
+        "physicianName": "Dr Sync REST Client",
+        "prescriptionDate": "2026-12-13",
+        "notes": "Created through synchronization push.",
+        "medicines": [
+          {
+            "id": "{{syncMedicineId}}",
+            "medicineName": "Sync Test Medicine",
+            "prescribedQuantity": 20.0,
+            "unit": "tablet",
+            "dosage": "1 tablet",
+            "dosageRegimen": "Once daily",
+            "unitPriceCentavos": 300,
+            "sortOrder": 0
+          }
+        ]
+      }
+    }
+  ]
+}
+
+
+### SYNC 04 — Reuse operation ID with a different payload
+# Expected: 200 OK; operation result REJECTED with OPERATION_ID_REUSED.
+POST {{baseUrl}}/api/v1/sync/push
+Authorization: Bearer {{tokenA}}
+Content-Type: application/json
+
+{
+  "operations": [
+    {
+      "operationId": "{{syncOperationId}}",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "{{syncPrescriptionId}}",
+      "operationType": "UPSERT",
+      "expectedRevision": 0,
+      "aggregate": {
+        "id": "{{syncPrescriptionId}}",
+        "physicianName": "Different payload must be rejected",
+        "prescriptionDate": "2026-12-13",
+        "notes": "Changed payload.",
+        "medicines": []
+      }
+    }
+  ]
+}
+
+
+### SYNC 05 — Submit a stale revision to verify conflict handling
+# Expected: 200 OK; operation result CONFLICT with serverRevision 1.
+POST {{baseUrl}}/api/v1/sync/push
+Authorization: Bearer {{tokenA}}
+Content-Type: application/json
+
+{
+  "operations": [
+    {
+      "operationId": "{{syncConflictOperationId}}",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "{{syncPrescriptionId}}",
+      "operationType": "UPSERT",
+      "expectedRevision": 0,
+      "aggregate": {
+        "id": "{{syncPrescriptionId}}",
+        "physicianName": "Stale client version",
+        "prescriptionDate": "2026-12-13",
+        "notes": "This must not overwrite the server.",
+        "medicines": []
+      }
+    }
+  ]
+}
+
+
+### SYNC 06 — Invalid aggregate payload is rejected
+# Expected: 200 OK; operation result REJECTED; no partial aggregate mutation.
+POST {{baseUrl}}/api/v1/sync/push
+Authorization: Bearer {{tokenA}}
+Content-Type: application/json
+
+{
+  "operations": [
+    {
+      "operationId": "{{$guid}}",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "{{syncPrescriptionId}}",
+      "operationType": "UPSERT",
+      "expectedRevision": 1,
+      "aggregate": {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "physicianName": "Mismatched ID",
+        "prescriptionDate": "2026-12-13",
+        "notes": "Payload ID does not match aggregateId.",
+        "medicines": []
+      }
+    }
+  ]
+}
+
+
+### SYNC 07 — Mixed batch processes operations independently
+# Expected: 200 OK; first operation APPLIED, second operation CONFLICT.
+POST {{baseUrl}}/api/v1/sync/push
+Authorization: Bearer {{tokenA}}
+Content-Type: application/json
+
+{
+  "operations": [
+    {
+      "operationId": "{{$guid}}",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "{{mixedPrescriptionId}}",
+      "operationType": "UPSERT",
+      "expectedRevision": 0,
+      "aggregate": {
+        "id": "{{mixedPrescriptionId}}",
+        "physicianName": "Mixed batch test",
+        "prescriptionDate": "2026-12-13",
+        "notes": "Valid operation in a mixed batch.",
+        "medicines": []
+      }
+    },
+    {
+      "operationId": "{{$guid}}",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "{{syncPrescriptionId}}",
+      "operationType": "UPSERT",
+      "expectedRevision": 0,
+      "aggregate": {
+        "id": "{{syncPrescriptionId}}",
+        "physicianName": "Stale mixed batch operation",
+        "prescriptionDate": "2026-12-13",
+        "notes": "Expected conflict.",
+        "medicines": []
+      }
+    }
+  ]
+}
+
+
+### SYNC 07A — Delete the successful aggregate from the mixed batch
+# Expected: 200 OK; APPLIED. This removes the test aggregate from active data.
+POST {{baseUrl}}/api/v1/sync/push
+Authorization: Bearer {{tokenA}}
+Content-Type: application/json
+
+{
+  "operations": [
+    {
+      "operationId": "{{mixedDeleteOperationId}}",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "{{mixedPrescriptionId}}",
+      "operationType": "DELETE",
+      "expectedRevision": 1
+    }
+  ]
+}
+
+
+### SYNC 08 — Pull next page of changes
+# Expected: 200 OK; use nextCursor from the previous response as afterChangeId.
+GET {{baseUrl}}/api/v1/sync/pull?afterChangeId=0&pageSize=1
+Authorization: Bearer {{tokenA}}
+
+
+### SYNC 09 — User B cannot pull User A synchronization changes
+# Expected: 200 OK; response must not contain syncPrescriptionId.
+GET {{baseUrl}}/api/v1/sync/pull?afterChangeId=0&pageSize=500
+Authorization: Bearer {{tokenB}}
+
+
+### SYNC 10 — Reject page size above the maximum
+# Expected: 400 Bad Request.
+GET {{baseUrl}}/api/v1/sync/pull?afterChangeId=0&pageSize=501
+Authorization: Bearer {{tokenA}}
+
+
+### SYNC 11 — Reject push batch larger than 50 operations
+# Expected: 400 Bad Request before any operation is processed.
+POST {{baseUrl}}/api/v1/sync/push
+Authorization: Bearer {{tokenA}}
+Content-Type: application/json
+
+{
+  "operations": [
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    },
+    {
+      "operationId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "operationType": "UPSERT",
+      "expectedRevision": 0
+    }
+  ]
+}
+
+
+### SYNC 12 — Delete synchronized test prescription
+# Expected: 200 OK; APPLIED with DELETE result and next server revision.
+POST {{baseUrl}}/api/v1/sync/push
+Authorization: Bearer {{tokenA}}
+Content-Type: application/json
+
+{
+  "operations": [
+    {
+      "operationId": "{{syncDeleteOperationId}}",
+      "aggregateType": "PRESCRIPTION",
+      "aggregateId": "{{syncPrescriptionId}}",
+      "operationType": "DELETE",
+      "expectedRevision": 1
+    }
+  ]
+}
 
 
 # ============================================================

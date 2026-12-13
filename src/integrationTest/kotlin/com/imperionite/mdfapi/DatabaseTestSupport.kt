@@ -73,13 +73,57 @@ internal object DatabaseTestSupport {
         }
     }
 
+    fun currentCursor(ownerId: UUID): Long = adminDataSource.connection.use { connection ->
+        connection.prepareStatement(
+            "SELECT COALESCE((SELECT last_change_id FROM public.account_sync_state WHERE owner_id=?), 0)",
+        ).use { statement ->
+            statement.setObject(1, ownerId)
+            statement.executeQuery().use { result ->
+                result.next()
+                result.getLong(1)
+            }
+        }
+    }
+
     fun deletePrescription(prescriptionId: UUID) {
         adminDataSource.connection.use { connection ->
-            connection.prepareStatement(
-                "DELETE FROM public.prescriptions WHERE id = ?",
-            ).use { statement ->
-                statement.setObject(1, prescriptionId)
-                statement.executeUpdate()
+            connection.autoCommit = false
+            try {
+                val aggregateIds = mutableListOf(prescriptionId)
+                connection.prepareStatement(
+                    "SELECT id FROM public.purchase_batches WHERE prescription_id=?",
+                ).use { statement ->
+                    statement.setObject(1, prescriptionId)
+                    statement.executeQuery().use { result ->
+                        while (result.next()) aggregateIds += result.getObject(1, UUID::class.java)
+                    }
+                }
+                aggregateIds.forEach { aggregateId ->
+                    connection.prepareStatement("DELETE FROM public.sync_operations WHERE aggregate_id=?").use { statement ->
+                        statement.setObject(1, aggregateId)
+                        statement.executeUpdate()
+                    }
+                    connection.prepareStatement("DELETE FROM public.sync_changes WHERE aggregate_id=?").use { statement ->
+                        statement.setObject(1, aggregateId)
+                        statement.executeUpdate()
+                    }
+                }
+                connection.prepareStatement("DELETE FROM public.purchase_batch_items WHERE prescription_id=?").use { statement ->
+                    statement.setObject(1, prescriptionId)
+                    statement.executeUpdate()
+                }
+                connection.prepareStatement("DELETE FROM public.purchase_batches WHERE prescription_id=?").use { statement ->
+                    statement.setObject(1, prescriptionId)
+                    statement.executeUpdate()
+                }
+                connection.prepareStatement("DELETE FROM public.prescriptions WHERE id=?").use { statement ->
+                    statement.setObject(1, prescriptionId)
+                    statement.executeUpdate()
+                }
+                connection.commit()
+            } catch (error: Throwable) {
+                connection.rollback()
+                throw error
             }
         }
     }

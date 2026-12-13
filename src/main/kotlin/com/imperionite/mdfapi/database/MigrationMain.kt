@@ -4,38 +4,28 @@ package com.imperionite.mdfapi.database
 import io.github.cdimascio.dotenv.dotenv
 import org.flywaydb.core.Flyway
 
-fun main() {
+fun main(args: Array<String>) {
+    val migrationPrefix = when {
+        args.isEmpty() || args.contentEquals(arrayOf("development")) -> "FLYWAY_"
+        args.contentEquals(arrayOf("test")) -> "TEST_FLYWAY_"
+        else -> error("Expected no argument, 'development', or 'test' migration environment.")
+    }
+    val environmentName = if (migrationPrefix == "TEST_FLYWAY_") "INTEGRATION TEST" else "DEVELOPMENT"
+
     val env =
         dotenv {
             directory = "."
             ignoreIfMissing = true
         }
 
-    // Normal development migrations use FLYWAY_* only.
-    // Integration-test migrations use TEST_FLYWAY_* only.
-    //
-    // TEST_FLYWAY_* must never override development migration settings.
-
-    val flywayUrl =
-        requiredSetting(
-            setting("FLYWAY_URL", env),
-            "FLYWAY_URL",
-        )
-
-    val flywayUser =
-        requiredSetting(
-            setting("FLYWAY_USER", env),
-            "FLYWAY_USER",
-        )
-
-    val flywayPassword =
-        requiredSetting(
-            setting("FLYWAY_PASSWORD", env),
-            "FLYWAY_PASSWORD",
-        )
+    // Development and integration-test credentials are selected explicitly.
+    // There is deliberately no fallback between FLYWAY_* and TEST_FLYWAY_*.
+    val flywayUrl = requiredSetting(setting("${migrationPrefix}URL", env), "${migrationPrefix}URL")
+    val flywayUser = requiredSetting(setting("${migrationPrefix}USER", env), "${migrationPrefix}USER")
+    val flywayPassword = requiredSetting(setting("${migrationPrefix}PASSWORD", env), "${migrationPrefix}PASSWORD")
 
     println("Starting MDF database migrations...")
-    println("Migration environment: DEVELOPMENT")
+    println("Migration environment: $environmentName")
 
     migrateDatabase(
         url = flywayUrl,

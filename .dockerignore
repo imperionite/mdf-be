@@ -1,0 +1,40 @@
+
+# Git
+.git
+.gitignore
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+
+# Gradle
+.gradle
+build
+out
+
+# IDE
+.idea
+.vscode
+*.iml
+
+# Local machine configuration
+local.properties
+
+# Logs and temporary files
+*.log
+*.tmp
+*.temp
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Test output
+reports
+test-results
+coverage
+jacoco
+
+# Existing archives
+*.zip

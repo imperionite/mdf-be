@@ -77,3 +77,14 @@ tasks.register<JavaExec>("runMigrations") {
 tasks.named("check") {
     dependsOn("ktlintCheck")
 }
+
+tasks.register<JavaExec>("runTestMigrations") {
+    group = "database"
+    description = "Applies pending MDF PostgreSQL migrations to the dedicated integration-test database."
+
+    dependsOn(tasks.named("classes"))
+
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("com.imperionite.mdfapi.database.MigrationMainKt")
+    args("test")
+}

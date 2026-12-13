@@ -136,27 +136,48 @@ enum class SyncChangeType {
  * Child medicines are included in the same aggregate operation.
  */
 @Serializable
+data class MedicineSyncPayload(
+    val id: String,
+    val medicineName: String,
+    val prescribedQuantity: Double,
+    val unit: String,
+    val dosage: String,
+    val dosageRegimen: String,
+    val unitPriceCentavos: Long,
+    val sortOrder: Int,
+)
+
+@Serializable
 data class PrescriptionSyncPayload(
     val id: String,
     val physicianName: String,
     val prescriptionDate: String,
-    val notes: String = "",
-    val medicines: List<MedicineRequest> = emptyList(),
+    val notes: String,
+    val medicines: List<MedicineSyncPayload>,
+)
+
+@Serializable
+data class PurchaseItemSyncPayload(
+    val id: String,
+    val prescriptionMedicineId: String,
+    val purchasedQuantity: Double,
+    val unitPriceCentavos: Long,
+    val sortOrder: Int,
 )
 
 /**
  * Complete purchase batch snapshot submitted by the Android client.
  *
  * prescriptionId identifies the parent prescription.
- * Child purchase items are included in this aggregate operation.
+ * Child purchase items are included in the same aggregate operation.
  */
 @Serializable
 data class PurchaseBatchSyncPayload(
     val id: String,
     val prescriptionId: String,
     val purchaseDate: String,
-    val notes: String = "",
-    val items: List<PurchaseItemRequest> = emptyList(),
+    val notes: String,
+    val items: List<PurchaseItemSyncPayload>,
 )
 
 // ---------------------------------------------------------------------

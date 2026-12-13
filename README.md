@@ -25,19 +25,18 @@ Here's a list of features included in this project:
 
 To build or run the project, use one of the following tasks:
 
-| Task                              | Description                         |
-| --------------------------------- | ----------------------------------- |
-| `./gradlew clean test`            | Run the tests                       |
-| `./gradlew cean build`            | Build the project                   |
-| `./gradlew run`                   | Run the server                      |
-| `.\gradlew.bat runMigrations`     | Applies pending database migrations |
-| `.\gradlew.bat ktlintCheck`       | Check formatting                    |
-| `.\gradlew.bat ktlintFormat`      | Format codes                        |
-| `.\gradlew.bat compileKotlin`     | Type checking prod source codes     |
-| `.\gradlew.bat compileTestKotlin` | Type checking test source codes     |
-| `.\gradlew.bat --version`         | Gradle version                      |
-| `.\gradlew.bat tasks --all`       | Run all tasks                       |
-| `.\gradlew.bat integrationTest`   | Run integration test                |
+| Task | Description |
+| --- | --- |
+| `./gradlew clean test` | Run unit and route tests |
+| `./gradlew clean build` | Build and run quality checks |
+| `./gradlew run` | Run the server |
+| `./gradlew runMigrations` | Apply development database migrations (`FLYWAY_*`) |
+| `./gradlew runTestMigrations` | Apply integration-test migrations (`TEST_FLYWAY_*`) |
+| `./gradlew integrationTest` | Run PostgreSQL integration tests |
+| `./gradlew ktlintCheck` | Check Kotlin formatting |
+| `./gradlew ktlintFormat` | Format Kotlin source files |
+| `./gradlew compileKotlin` | Compile production source |
+| `./gradlew compileTestKotlin` | Compile unit-test source |
 
 If the server starts successfully, you'll see the following output:
 
@@ -45,3 +44,17 @@ If the server starts successfully, you'll see the following output:
 2024-12-04 14:32:45.584 [main] INFO  Application - Application started in 0.303 seconds.
 2024-12-04 14:32:45.682 [main] INFO  Application - Responding at http://0.0.0.0:8080
 ```
+
+
+## Cloud synchronization API
+
+All synchronization routes require a Supabase access token:
+
+- `POST /api/v1/sync/push` accepts 1–50 independent operations.
+- `GET /api/v1/sync/pull?afterChangeId=0&pageSize=100` returns account-scoped incremental changes. Page size is limited to 500.
+
+Push operations use `operationId` for idempotency and `expectedRevision` for optimistic concurrency. UPSERT operations must include a complete prescription or purchase-batch aggregate snapshot. DELETE operations must not include an aggregate payload. Each operation returns `APPLIED`, `CONFLICT`, or `REJECTED` independently.
+
+The Android application remains offline-first. Room remains the local data store; the Ktor API provides authenticated cloud synchronization. Account identity is always derived from the verified JWT, never from a request-supplied owner ID.
+
+See `HTTP/tests.http` for the manual REST Client workflow.

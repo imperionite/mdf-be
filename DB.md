@@ -95,6 +95,16 @@ SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
 SUPABASE_ANON_KEY=YOUR_SUPABASE_PUBLIC_KEY
 SUPABASE_JWT_ISSUER=https://YOUR_PROJECT_REF.supabase.co/auth/v1
 SUPABASE_JWKS_URL=https://YOUR_PROJECT_REF.supabase.co/auth/v1/.well-known/jwks.json
+
+# Dedicated integration-test project only (never point these at development)
+TEST_DB_JDBC_URL=jdbc:postgresql://TEST_POOLER_HOST:5432/postgres
+TEST_DB_USERNAME=TEST_APPLICATION_ROLE
+TEST_DB_PASSWORD=TEST_APPLICATION_PASSWORD
+TEST_FLYWAY_URL=jdbc:postgresql://TEST_POOLER_HOST:5432/postgres
+TEST_FLYWAY_USER=TEST_MIGRATION_ROLE
+TEST_FLYWAY_PASSWORD=TEST_MIGRATION_PASSWORD
+TEST_USER_A_ID=TEST_USER_A_UUID
+TEST_USER_B_ID=TEST_USER_B_UUID
 ```
 
 Replace the placeholder values with the credentials and URLs from your own Supabase project.
@@ -155,6 +165,14 @@ On Windows:
 .\gradlew.bat runMigrations
 ```
 
+For the dedicated integration-test database, use the separate task:
+
+```bash
+./gradlew runTestMigrations
+```
+
+`runMigrations` reads only `FLYWAY_URL`, `FLYWAY_USER`, and `FLYWAY_PASSWORD`. `runTestMigrations` reads only `TEST_FLYWAY_URL`, `TEST_FLYWAY_USER`, and `TEST_FLYWAY_PASSWORD`. Neither task falls back to the other environment's variables.
+
 Migrations should be reviewed and tested before being applied to a production database. Avoid modifying migrations that have already been applied; create a new migration for subsequent schema changes.
 
 ### 7. Authentication and Row Level Security (RLS)
@@ -177,7 +195,22 @@ This provides an additional security layer beyond application-level authorizatio
 
 **Important:** The user context must be established within the same database transaction as the queries that rely on it. This is particularly important when using a connection pool, because database connections are reused between requests.
 
-### 8. Integration Testing
+### 8. Cloud Synchronization
+
+The backend exposes authenticated synchronization endpoints while the Android application remains offline-first:
+
+- `POST /api/v1/sync/push` accepts up to 50 operations and returns one result per operation.
+- `GET /api/v1/sync/pull?afterChangeId=0&pageSize=100` returns account-scoped incremental changes. The maximum page size is 500.
+- Push results are `APPLIED`, `CONFLICT`, or `REJECTED`.
+- `operationId` provides idempotency; `expectedRevision` provides optimistic concurrency.
+- UPSERT changes include complete aggregate snapshots. DELETE changes contain a null payload.
+- Per-account change IDs are allocated under a row lock in `account_sync_state`.
+
+Existing prescription and purchase CRUD mutations also write synchronization changes in the same database transaction. Deleting a prescription tombstones its active purchase batches and emits a DELETE change for each affected aggregate. Purchase item history is retained; a medicine referenced by purchase history cannot be physically removed.
+
+The synchronization contract does not perform automatic field-level conflict merging. The mobile client remains responsible for applying pulled changes to Room and for explicitly approving import of eligible local records into an authenticated cloud account.
+
+### 9. Integration Testing
 
 The project uses a separate Supabase test project for database integration testing.
 
@@ -193,7 +226,7 @@ The project separates:
 
 The normal CI workflow runs build and quality checks independently of the manually triggered database integration workflow.
 
-### 9. Setting Up the Database Integration on Another Machine
+### 10. Setting Up the Database Integration on Another Machine
 
 To reproduce the database integration:
 
@@ -211,7 +244,7 @@ To reproduce the database integration:
 GET http://localhost:8080/health/database
 ```
 
- 1. Test authentication and protected API endpoints using the provided REST Client test file.
+1. Test authentication and protected API endpoints using the provided REST Client test file.
 
 Once these steps are completed, the Ktor backend should be able to connect to the Supabase PostgreSQL database and serve authenticated API requests.
 

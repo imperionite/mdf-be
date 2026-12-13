@@ -136,7 +136,7 @@ class MdfRepositoryIntegrationTest {
     }
 
     @Test
-    fun `deleting a medicine removes its purchase item through the V2 cascade`() {
+    fun `medicine referenced by purchase history cannot be removed`() {
         DatabaseTestSupport.verifyConfiguration()
 
         val prescriptionId = UUID.randomUUID()
@@ -169,17 +169,19 @@ class MdfRepositoryIntegrationTest {
                 ),
             )
 
-            repository.updatePrescription(
-                owner = DatabaseTestSupport.userA,
-                id = prescriptionId,
-                request = PrescriptionRequest(
-                    id = prescriptionId.toString(),
-                    physicianName = "Integration Test Physician",
-                    prescriptionDate = "2026-12-12",
-                    notes = "Medicine removed",
-                    medicines = emptyList(),
-                ),
-            )
+            assertFailsWith<IllegalArgumentException> {
+                repository.updatePrescription(
+                    owner = DatabaseTestSupport.userA,
+                    id = prescriptionId,
+                    request = PrescriptionRequest(
+                        id = prescriptionId.toString(),
+                        physicianName = "Integration Test Physician",
+                        prescriptionDate = "2026-12-12",
+                        notes = "Attempted medicine removal",
+                        medicines = emptyList(),
+                    ),
+                )
+            }
 
             val purchases = repository.listPurchases(
                 DatabaseTestSupport.userA,
@@ -190,10 +192,9 @@ class MdfRepositoryIntegrationTest {
                 it.id == purchaseBatchId.toString()
             }
 
-            assertTrue(
-                remainingBatch.items.isEmpty(),
-                "The purchase batch should remain, but its medicine item should be removed by the V2 foreign-key cascade.",
-            )
+            assertEquals(1, remainingBatch.items.size)
+            assertEquals(purchaseItemId.toString(), remainingBatch.items.single().id)
+            assertEquals(medicineId.toString(), remainingBatch.items.single().prescriptionMedicineId)
         } finally {
             DatabaseTestSupport.deletePrescription(prescriptionId)
         }

@@ -4,6 +4,7 @@ import com.imperionite.mdfapi.auth.AuthenticatedUser
 import com.imperionite.mdfapi.models.*
 import com.imperionite.mdfapi.plugins.configureStatusPages
 import com.imperionite.mdfapi.services.MdfOperations
+import com.imperionite.mdfapi.services.SyncOperations
 import io.ktor.serialization.kotlinx.json.*
 import io.ktor.server.application.*
 import io.ktor.server.auth.*
@@ -15,7 +16,7 @@ import java.util.UUID
 internal val testUserId: UUID = UUID.fromString("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
 internal val otherUserId: UUID = UUID.fromString("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
 
-internal fun Application.testApi(service: MdfOperations) {
+internal fun Application.testApi(service: MdfOperations, syncService: SyncOperations = FakeSyncOperations()) {
     configureStatusPages()
     install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
     install(Authentication) {
@@ -29,6 +30,7 @@ internal fun Application.testApi(service: MdfOperations) {
         authRoutes()
         prescriptionRoutes(service)
         purchaseRoutes(service)
+        syncRoutes(syncService)
     }
 }
 
@@ -145,5 +147,31 @@ internal class FakeMdfOperations : MdfOperations {
         if (batch.prescriptionId != prescriptionId.toString()) return false
         purchases.remove(batchId)
         return true
+    }
+}
+
+internal class FakeSyncOperations : SyncOperations {
+    var lastUser: UUID? = null
+    var lastOperations: List<SyncOperationRequest> = emptyList()
+
+    override fun push(owner: UUID, operations: List<SyncOperationRequest>): SyncPushResponse {
+        lastUser = owner
+        lastOperations = operations
+        return SyncPushResponse(
+            operations.map {
+                SyncOperationResult(
+                    operationId = it.operationId,
+                    aggregateType = it.aggregateType,
+                    aggregateId = it.aggregateId,
+                    status = SyncOperationStatus.APPLIED,
+                    serverRevision = 1,
+                )
+            },
+        )
+    }
+
+    override fun pull(owner: UUID, afterChangeId: Long, pageSize: Int): SyncPullResponse {
+        lastUser = owner
+        return SyncPullResponse(emptyList(), afterChangeId, false)
     }
 }

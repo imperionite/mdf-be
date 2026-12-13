@@ -7,17 +7,27 @@ fun main(args: Array<String>) {
     val env =
         dotenv {
             directory = "."
-            ignoreIfMissing = false
+            ignoreIfMissing = true
         }
+
     listOf(
         "DB_JDBC_URL",
         "DB_USERNAME",
         "DB_PASSWORD",
-        "FLYWAY_URL",
-        "FLYWAY_USER",
-        "FLYWAY_PASSWORD",
         "SUPABASE_URL",
         "SUPABASE_ANON_KEY",
-    ).forEach { key -> env[key]?.let { System.setProperty(key, it) } }
+        "SUPABASE_JWT_ISSUER",
+        "SUPABASE_JWKS_URL",
+    ).forEach { key ->
+        val environmentValue = System.getenv(key)
+        val systemProperty = System.getProperty(key)
+
+        if (environmentValue.isNullOrBlank() && systemProperty.isNullOrBlank()) {
+            env[key]?.takeIf { it.isNotBlank() }?.let {
+                System.setProperty(key, it)
+            }
+        }
+    }
+
     EngineMain.main(args)
 }

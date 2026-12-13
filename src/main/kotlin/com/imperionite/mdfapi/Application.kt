@@ -7,8 +7,10 @@ import com.imperionite.mdfapi.plugins.configureHttp
 import com.imperionite.mdfapi.plugins.configureSerialization
 import com.imperionite.mdfapi.plugins.configureStatusPages
 import com.imperionite.mdfapi.repositories.MdfRepository
+import com.imperionite.mdfapi.repositories.SyncRepository
 import com.imperionite.mdfapi.routes.*
 import com.imperionite.mdfapi.services.MdfService
+import com.imperionite.mdfapi.services.SyncService
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationStopped
 import io.ktor.server.application.log
@@ -41,12 +43,16 @@ fun Application.rootModule() {
         log.info("PostgreSQL connection pool closed.")
     }
 
-    val service = MdfService(MdfRepository(AccountTransaction(dataSource)))
+    val accountTransaction = AccountTransaction(dataSource)
+    val service = MdfService(MdfRepository(accountTransaction))
+    val syncRepository = SyncRepository(accountTransaction)
+    val syncService = SyncService(syncRepository)
     routing {
         configureRouting()
         databaseHealthRoute(dataSource)
         authRoutes()
         prescriptionRoutes(service)
         purchaseRoutes(service)
+        syncRoutes(syncService)
     }
 }

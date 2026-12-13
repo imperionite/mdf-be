@@ -65,6 +65,7 @@ class MdfRepository(private val tx: AccountTransaction) {
             ps.executeUpdate()
         }
         replaceMedicines(c, id, request.medicines)
+        recordSyncChange(c, "PRESCRIPTION", id, "UPSERT")
         readPrescription(c, id, request.physicianName, request.prescriptionDate, request.notes, 1)
     }
 
@@ -88,17 +89,44 @@ class MdfRepository(private val tx: AccountTransaction) {
             ps.setObject(1, id)
             ps.executeQuery().use { rs ->
                 rs.next()
-                readPrescription(c, id, request.physicianName, request.prescriptionDate, request.notes, rs.getLong(1))
+                val revision = rs.getLong(1)
+                recordSyncChange(c, "PRESCRIPTION", id, "UPSERT")
+                readPrescription(c, id, request.physicianName, request.prescriptionDate, request.notes, revision)
             }
         }
     }
 
     fun deletePrescription(owner: UUID, id: UUID): Boolean = tx.run(owner) { c ->
-        c.prepareStatement("UPDATE prescriptions SET deleted_at=NOW() WHERE id=? AND deleted_at IS NULL").use {
-            it.setObject(1, id)
-            it.executeUpdate() ==
-                1
+        if (!lockActivePrescription(c, id)) return@run false
+
+        // Child aggregates are tombstoned and recorded before the parent.
+        // Their purchase items remain intact as historical records.
+        val activeBatchIds = c.prepareStatement(
+            "SELECT id FROM purchase_batches WHERE prescription_id=? AND deleted_at IS NULL ORDER BY id FOR UPDATE",
+        ).use { ps ->
+            ps.setObject(1, id)
+            ps.executeQuery().use { rs ->
+                buildList { while (rs.next()) add(rs.getObject("id", UUID::class.java)) }
+            }
         }
+        activeBatchIds.forEach { batchId ->
+            val batchDeleted = c.prepareStatement(
+                "UPDATE purchase_batches SET deleted_at=NOW() WHERE id=? AND deleted_at IS NULL",
+            ).use { ps ->
+                ps.setObject(1, batchId)
+                ps.executeUpdate() == 1
+            }
+            if (batchDeleted) recordSyncChange(c, "PURCHASE_BATCH", batchId, "DELETE")
+        }
+
+        val deleted = c.prepareStatement(
+            "UPDATE prescriptions SET deleted_at=NOW() WHERE id=? AND deleted_at IS NULL",
+        ).use { ps ->
+            ps.setObject(1, id)
+            ps.executeUpdate() == 1
+        }
+        if (deleted) recordSyncChange(c, "PRESCRIPTION", id, "DELETE")
+        deleted
     }
 
     fun listPurchases(owner: UUID, prescriptionId: UUID): List<PurchaseBatchResponse> = tx.run(owner) { c ->
@@ -129,7 +157,7 @@ class MdfRepository(private val tx: AccountTransaction) {
     }
 
     fun createPurchase(owner: UUID, prescriptionId: UUID, request: PurchaseBatchRequest): PurchaseBatchResponse = tx.run(owner) { c ->
-        require(ownsPrescription(c, prescriptionId)) { "Prescription not found." }
+        require(lockActivePrescription(c, prescriptionId)) { "Prescription not found." }
         val id = UUID.fromString(request.id)
         c.prepareStatement("INSERT INTO purchase_batches(id,prescription_id,purchase_date,notes) VALUES(?,?,?,?)").use { ps ->
             ps.setObject(1, id)
@@ -153,6 +181,7 @@ class MdfRepository(private val tx: AccountTransaction) {
                     ps.executeUpdate()
                 }
         }
+        recordSyncChange(c, "PURCHASE_BATCH", id, "UPSERT")
         readBatch(c, id, prescriptionId, request.purchaseDate, request.notes, 1)
     }
 
@@ -162,13 +191,29 @@ class MdfRepository(private val tx: AccountTransaction) {
         ).use { ps ->
             ps.setObject(1, batchId)
             ps.setObject(2, prescriptionId)
-            ps.executeUpdate() ==
-                1
+            val deleted = ps.executeUpdate() == 1
+            if (deleted) recordSyncChange(c, "PURCHASE_BATCH", batchId, "DELETE")
+            deleted
+        }
+    }
+
+    private fun recordSyncChange(c: Connection, aggregateType: String, aggregateId: UUID, changeType: String) {
+        c.prepareStatement("SELECT private.record_sync_change(?, ?, ?)").use { ps ->
+            ps.setString(1, aggregateType)
+            ps.setObject(2, aggregateId)
+            ps.setString(3, changeType)
+            ps.executeQuery().use { rs -> check(rs.next()) { "Sync change allocation failed." } }
         }
     }
 
     private fun ownsPrescription(c: Connection, id: UUID): Boolean =
         c.prepareStatement("SELECT 1 FROM prescriptions WHERE id=? AND deleted_at IS NULL").use { ps ->
+            ps.setObject(1, id)
+            ps.executeQuery().use { it.next() }
+        }
+
+    private fun lockActivePrescription(c: Connection, id: UUID): Boolean =
+        c.prepareStatement("SELECT 1 FROM prescriptions WHERE id=? AND deleted_at IS NULL FOR UPDATE").use { ps ->
             ps.setObject(1, id)
             ps.executeQuery().use { it.next() }
         }
@@ -212,16 +257,44 @@ class MdfRepository(private val tx: AccountTransaction) {
                     }
             }
         }
-        if (items.isEmpty()) {
+        val retainedIds = items.map { UUID.fromString(it.id) }
+        val referencedCount = if (retainedIds.isEmpty()) {
+            c.prepareStatement(
+                "SELECT COUNT(*) FROM purchase_batch_items pbi JOIN prescription_medicines pm ON pm.id=pbi.prescription_medicine_id WHERE pm.prescription_id=?",
+            ).use { ps ->
+                ps.setObject(1, prescriptionId)
+                ps.executeQuery().use { rs ->
+                    rs.next()
+                    rs.getLong(1)
+                }
+            }
+        } else {
+            val placeholders = retainedIds.joinToString(",") { "?" }
+            c.prepareStatement(
+                "SELECT COUNT(*) FROM purchase_batch_items pbi JOIN prescription_medicines pm ON pm.id=pbi.prescription_medicine_id WHERE pm.prescription_id=? AND pm.id NOT IN ($placeholders)",
+            ).use { ps ->
+                ps.setObject(1, prescriptionId)
+                retainedIds.forEachIndexed { index, medicineId -> ps.setObject(index + 2, medicineId) }
+                ps.executeQuery().use { rs ->
+                    rs.next()
+                    rs.getLong(1)
+                }
+            }
+        }
+        require(referencedCount == 0L) {
+            "A medicine referenced by purchase history cannot be removed. Keep the medicine in the prescription to preserve historical records."
+        }
+
+        if (retainedIds.isEmpty()) {
             c.prepareStatement("DELETE FROM prescription_medicines WHERE prescription_id=?").use {
                 it.setObject(1, prescriptionId)
                 it.executeUpdate()
             }
         } else {
-            val placeholders = items.joinToString(",") { "?" }
+            val placeholders = retainedIds.joinToString(",") { "?" }
             c.prepareStatement("DELETE FROM prescription_medicines WHERE prescription_id=? AND id NOT IN ($placeholders)").use { ps ->
                 ps.setObject(1, prescriptionId)
-                items.forEachIndexed { index, item -> ps.setObject(index + 2, UUID.fromString(item.id)) }
+                retainedIds.forEachIndexed { index, medicineId -> ps.setObject(index + 2, medicineId) }
                 ps.executeUpdate()
             }
         }
